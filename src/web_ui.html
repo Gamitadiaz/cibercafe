@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CiberCafe - Panel Web</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:system-ui,-apple-system,sans-serif;background:#1a1a2e;color:#eee;min-height:100vh}
+.top{background:#16213e;padding:12px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;border-bottom:2px solid #0f3460}
+.top h1{font-size:1.3em;color:#e94560}
+.stat{background:#0f3460;padding:6px 14px;border-radius:8px;font-size:.9em}
+.stat b{color:#e94560}
+.tabs{display:flex;gap:0;background:#16213e;border-bottom:2px solid #0f3460}
+.tab{padding:10px 24px;cursor:pointer;border:none;background:none;color:#aaa;font-size:1em;transition:.2s}
+.tab:hover{color:#fff;background:#0f3460}
+.tab.active{color:#e94560;border-bottom:3px solid #e94560;font-weight:bold}
+.content{padding:20px;max-width:1200px;margin:0 auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.card{padding:12px;border-radius:10px;cursor:pointer;transition:.2s;min-height:100px}
+.card:hover{transform:scale(1.03);filter:brightness(1.15)}
+.card.free{background:#388e3c}.card.occ{background:#d32f2f}.card.off{background:#616161}
+.card h3{font-size:1em;margin-bottom:4px}
+.card .state{font-size:.75em;opacity:.8}
+.card .user{margin-top:6px;font-size:.85em}
+.card .timer{font-family:monospace;font-size:1.1em;color:#ff0}
+.card .cost{color:#ffeb3b;font-size:.9em}
+.group-title{font-size:1.1em;margin:16px 0 8px;color:#aaa;border-bottom:1px solid #333;padding-bottom:4px}
+.products-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.prod-btn{background:#2196f3;border:none;color:#fff;padding:10px;border-radius:8px;cursor:pointer;text-align:left;transition:.2s}
+.prod-btn:hover{background:#42a5f5}
+.prod-btn.nostock{background:#616161;cursor:not-allowed}
+.prod-btn .pname{font-weight:bold;font-size:.9em}
+.prod-btn .pprice{color:#ffeb3b;font-size:1em}
+.prod-btn .pstock{font-size:.75em;opacity:.7}
+.cart{background:#16213e;padding:16px;border-radius:10px;margin-top:16px}
+.cart-item{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #333}
+.cart-total{font-size:1.3em;color:#ffeb3b;margin-top:8px;font-weight:bold}
+.btn{background:#e94560;border:none;color:#fff;padding:10px 20px;border-radius:8px;cursor:pointer;font-size:1em;transition:.2s}
+.btn:hover{background:#ff6b81}
+.btn-sm{padding:6px 12px;font-size:.85em}
+.btn-green{background:#388e3c}.btn-green:hover{background:#4caf50}
+.btn-blue{background:#1976d2}.btn-blue:hover{background:#2196f3}
+table{width:100%;border-collapse:collapse;margin-top:12px}
+th,td{padding:8px 12px;text-align:left;border-bottom:1px solid #333}
+th{color:#aaa;font-size:.85em}
+.report-card{background:#16213e;padding:20px;border-radius:10px;margin-top:12px}
+.report-row{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #333}
+.report-row .label{color:#aaa}
+.report-row .val{font-weight:bold}
+.report-row .val.green{color:#4caf50}.report-row .val.blue{color:#2196f3}
+.report-row .val.yellow{color:#ffeb3b}.report-row .val.red{color:#e94560}
+.flex{display:flex;gap:20px;flex-wrap:wrap}
+.flex>div{flex:1;min-width:300px}
+.modal{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:100}
+.modal-box{background:#1a1a2e;border:2px solid #0f3460;border-radius:12px;padding:24px;min-width:320px}
+.modal-box h2{margin-bottom:12px;color:#e94560}
+.modal-box select,.modal-box input{width:100%;padding:8px;margin:6px 0;background:#16213e;border:1px solid #333;color:#eee;border-radius:6px}
+.hidden{display:none}
+.toast{position:fixed;bottom:20px;right:20px;background:#388e3c;color:#fff;padding:12px 20px;border-radius:8px;z-index:200;animation:fadeout 3s forwards}
+@keyframes fadeout{0%,70%{opacity:1}100%{opacity:0}}
+.quick-btns{display:flex;gap:6px;margin:8px 0}
+.quick-btns button{background:#0f3460;border:1px solid #333;color:#eee;padding:4px 10px;border-radius:4px;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>CiberCafe</h1>
+  <div class="stat">PCs activas: <b id="s-active">0</b>/<b id="s-total">0</b></div>
+  <div class="stat">Caja: <b id="s-shift">$0</b></div>
+  <div class="stat" id="s-clock"></div>
+</div>
+<div class="tabs">
+  <button class="tab active" onclick="switchTab('pcs')">PCs</button>
+  <button class="tab" onclick="switchTab('pos')">Punto de Venta</button>
+  <button class="tab" onclick="switchTab('users')">Usuarios</button>
+  <button class="tab" onclick="switchTab('report')">Reportes</button>
+</div>
+
+<div id="tab-pcs" class="content"></div>
+<div id="tab-pos" class="content hidden"></div>
+<div id="tab-users" class="content hidden"></div>
+<div id="tab-report" class="content hidden"></div>
+<div id="modal-container"></div>
+<div id="toast-container"></div>
+
+<script>
+const API = '';
+let hosts=[], products=[], users=[], cart=[], activeTab='pcs';
+
+function switchTab(t){
+  activeTab=t;
+  document.querySelectorAll('.tab').forEach((b,i)=>{b.classList.toggle('active',['pcs','pos','users','report'][i]===t)});
+  ['pcs','pos','users','report'].forEach(id=>{document.getElementById('tab-'+id).classList.toggle('hidden',id!==t)});
+  refresh();
+}
+
+function toast(msg){
+  const d=document.createElement('div');d.className='toast';d.textContent=msg;
+  document.getElementById('toast-container').appendChild(d);
+  setTimeout(()=>d.remove(),3000);
+}
+
+async function api(path,body){
+  const opt=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{};
+  const r=await fetch(API+path,opt);return r.json();
+}
+
+async function refresh(){
+  const st=await api('/api/status');
+  document.getElementById('s-active').textContent=st.active_sessions;
+  document.getElementById('s-total').textContent=st.total_hosts;
+  document.getElementById('s-shift').textContent=st.shift_total;
+  if(activeTab==='pcs') await renderPCs();
+  if(activeTab==='pos') await renderPOS();
+  if(activeTab==='users') await renderUsers();
+  if(activeTab==='report') await renderReport();
+}
+
+async function renderPCs(){
+  hosts=await api('/api/hosts');
+  const el=document.getElementById('tab-pcs');
+  const groups={};
+  hosts.forEach(h=>{if(!groups[h.group_name])groups[h.group_name]=[];groups[h.group_name].push(h)});
+  let html='';
+  for(const[gn,hs]of Object.entries(groups)){
+    html+=`<div class="group-title">${gn}</div><div class="grid">`;
+    for(const h of hs){
+      const cls=h.state_code===0?'free':h.state_code===1?'occ':'off';
+      html+=`<div class="card ${cls}" onclick="hostClick(${h.id},${h.state_code})">
+        <h3>${h.name}</h3><div class="state">${h.state}</div>`;
+      if(h.user_name) html+=`<div class="user">${h.user_name}</div><div class="timer">${h.elapsed||''}</div><div class="cost">${h.cost||''}</div>`;
+      html+=`</div>`;
+    }
+    html+=`</div>`;
+  }
+  el.innerHTML=html;
+}
+
+function hostClick(id,state){
+  if(state===0) showStartModal(id);
+  else if(state===1) showEndModal(id);
+}
+
+async function showStartModal(hostId){
+  users=await api('/api/users');
+  const rates=await api('/api/sessions');
+  // get rates from a simple query - we'll use user list and default rate
+  let html=`<div class="modal" onclick="if(event.target===this)closeModal()"><div class="modal-box">
+    <h2>Iniciar Sesion</h2>
+    <label>Usuario:</label><select id="m-user">${users.map(u=>`<option value="${u.id}">${u.display_name}${u.is_guest?' (invitado)':''}</option>`).join('')}</select>
+    <div style="margin-top:12px"><button class="btn btn-green" onclick="doStart(${hostId})">Iniciar</button>
+    <button class="btn" style="background:#616161" onclick="closeModal()">Cancelar</button></div></div></div>`;
+  document.getElementById('modal-container').innerHTML=html;
+}
+
+async function doStart(hostId){
+  const uid=document.getElementById('m-user').value;
+  const r=await api('/api/session/start',{host_id:hostId,user_id:+uid,rate_id:1});
+  closeModal();toast(r.message);refresh();
+}
+
+function showEndModal(hostId){
+  const h=hosts.find(x=>x.id===hostId);
+  if(!h)return;
+  let html=`<div class="modal" onclick="if(event.target===this)closeModal()"><div class="modal-box">
+    <h2>Finalizar Sesion</h2>
+    <p>PC: ${h.name}</p><p>Usuario: ${h.user_name||'?'}</p>
+    <p>Tiempo: ${h.elapsed||'?'}</p>
+    <p style="font-size:1.3em;color:#ffeb3b;margin:8px 0">Total: ${h.cost||'?'}</p>
+    <button class="btn btn-green" onclick="doEnd(${hostId})">Cobrar y Finalizar</button>
+    <button class="btn" style="background:#616161" onclick="closeModal()">Cancelar</button></div></div>`;
+  document.getElementById('modal-container').innerHTML=html;
+}
+
+async function doEnd(hostId){
+  const r=await api('/api/session/end',{host_id:hostId});
+  closeModal();toast(r.message);refresh();
+}
+
+function closeModal(){document.getElementById('modal-container').innerHTML=''}
+
+async function renderPOS(){
+  products=await api('/api/products');
+  const cats=[...new Set(products.map(p=>p.category))];
+  let html=`<div class="flex"><div>
+    <h2>Productos</h2>`;
+  for(const cat of cats){
+    html+=`<div class="group-title">${cat}</div><div class="products-grid">`;
+    for(const p of products.filter(x=>x.category===cat)){
+      const ns=p.stock<=0?'nostock':'';
+      html+=`<button class="prod-btn ${ns}" onclick="addCart(${p.id})"><div class="pname">${p.name}</div><div class="pprice">${p.price}</div><div class="pstock">Stock: ${p.stock}</div></button>`;
+    }
+    html+=`</div>`;
+  }
+  html+=`</div><div><div class="cart"><h2>Carrito</h2>`;
+  if(cart.length===0) html+=`<p style="color:#666">Carrito vacio</p>`;
+  else{
+    for(let i=0;i<cart.length;i++){
+      const c=cart[i],p=products.find(x=>x.id===c.id);
+      const price=p?parseFloat(p.price.replace('$','')):0;
+      const sub=(price*c.qty).toFixed(2);
+      html+=`<div class="cart-item"><span>${c.qty}x ${c.name}</span><span>$${sub} <button class="btn-sm btn" onclick="removeCart(${i})">X</button></span></div>`;
+    }
+    const total=cart.reduce((s,c)=>{const p=products.find(x=>x.id===c.id);return s+(p?parseFloat(p.price.replace('$',''))*c.qty:0)},0);
+    html+=`<div class="cart-total">Total: $${total.toFixed(2)}</div>
+      <button class="btn btn-green" style="margin-top:12px;width:100%" onclick="doSale()">Cobrar</button>
+      <button class="btn" style="background:#616161;margin-top:6px;width:100%" onclick="cart=[];renderPOS()">Vaciar</button>`;
+  }
+  html+=`</div></div></div>`;
+  document.getElementById('tab-pos').innerHTML=html;
+}
+
+function addCart(id){
+  const p=products.find(x=>x.id===id);if(!p||p.stock<=0)return;
+  const existing=cart.find(c=>c.id===id);
+  if(existing)existing.qty++;else cart.push({id,name:p.name,qty:1});
+  renderPOS();
+}
+function removeCart(i){cart.splice(i,1);renderPOS();}
+
+async function doSale(){
+  if(!cart.length)return;
+  const items=cart.map(c=>({product_id:c.id,quantity:c.qty}));
+  const r=await api('/api/sale',{items});
+  cart=[];toast(r.message);refresh();
+}
+
+async function renderUsers(){
+  users=await api('/api/users');
+  let html=`<h2>Usuarios</h2><table><tr><th>Nombre</th><th>Username</th><th>Saldo</th><th>Tipo</th><th>Acciones</th></tr>`;
+  for(const u of users){
+    html+=`<tr><td>${u.display_name}</td><td>${u.username}</td><td>${u.balance}</td><td>${u.is_guest?'Invitado':'Regular'}</td>
+      <td>${!u.is_guest?`<button class="btn-sm btn-blue btn" onclick="showTopup(${u.id},'${u.display_name}','${u.balance}')">+ Recarga</button>`:''}</td></tr>`;
+  }
+  html+=`</table>`;
+  document.getElementById('tab-users').innerHTML=html;
+}
+
+function showTopup(uid,name,bal){
+  let html=`<div class="modal" onclick="if(event.target===this)closeModal()"><div class="modal-box">
+    <h2>Recargar Saldo</h2><p>${name} — Saldo: ${bal}</p>
+    <input id="m-topup" type="number" placeholder="Monto" min="1">
+    <div class="quick-btns"><button onclick="document.getElementById('m-topup').value=20">$20</button>
+    <button onclick="document.getElementById('m-topup').value=50">$50</button>
+    <button onclick="document.getElementById('m-topup').value=100">$100</button>
+    <button onclick="document.getElementById('m-topup').value=200">$200</button></div>
+    <button class="btn btn-green" onclick="doTopup(${uid})">Recargar</button>
+    <button class="btn" style="background:#616161" onclick="closeModal()">Cancelar</button></div></div>`;
+  document.getElementById('modal-container').innerHTML=html;
+}
+
+async function doTopup(uid){
+  const amt=document.getElementById('m-topup').value;
+  if(!amt||amt<=0)return;
+  const r=await api('/api/topup',{user_id:uid,amount:amt});
+  closeModal();toast(r.message);refresh();
+}
+
+async function renderReport(){
+  const r=await api('/api/report');
+  let html=`<h2>Reporte del Dia</h2><div class="report-card">
+    <div class="report-row"><span class="label">Sesiones completadas</span><span class="val">${r.total_sessions}</span></div>
+    <div class="report-row"><span class="label">Ingresos por sesiones</span><span class="val green">${r.session_revenue}</span></div>
+    <div class="report-row"><span class="label">Ventas de productos</span><span class="val blue">${r.product_sales}</span></div>
+    <div class="report-row"><span class="label">Recargas de saldo</span><span class="val">${r.top_ups}</span></div>
+    <div class="report-row"><span class="label">Descuentos</span><span class="val red">-${r.discounts}</span></div>
+    <hr style="border-color:#333;margin:8px 0">
+    <div class="report-row"><span class="label" style="font-size:1.1em">TOTAL INGRESOS</span><span class="val yellow" style="font-size:1.3em">${r.total}</span></div>
+  </div>`;
+  document.getElementById('tab-report').innerHTML=html;
+}
+
+function updateClock(){document.getElementById('s-clock').textContent=new Date().toLocaleTimeString('es-MX')}
+setInterval(updateClock,1000);updateClock();
+setInterval(refresh,3000);
+refresh();
+</script>
+</body>
+</html>
