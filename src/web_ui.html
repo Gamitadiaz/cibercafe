@@ -11,7 +11,7 @@ body{font-family:system-ui,-apple-system,sans-serif;background:#1a1a2e;color:#ee
 .top h1{font-size:1.3em;color:#e94560}
 .stat{background:#0f3460;padding:6px 14px;border-radius:8px;font-size:.9em}
 .stat b{color:#e94560}
-.tabs{display:flex;gap:0;background:#16213e;border-bottom:2px solid #0f3460}
+.tabs{display:flex;gap:0;background:#16213e;border-bottom:2px solid #0f3460;flex-wrap:wrap}
 .tab{padding:10px 24px;cursor:pointer;border:none;background:none;color:#aaa;font-size:1em;transition:.2s}
 .tab:hover{color:#fff;background:#0f3460}
 .tab.active{color:#e94560;border-bottom:3px solid #e94560;font-weight:bold}
@@ -53,7 +53,7 @@ th{color:#aaa;font-size:.85em}
 .flex{display:flex;gap:20px;flex-wrap:wrap}
 .flex>div{flex:1;min-width:300px}
 .modal{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:100}
-.modal-box{background:#1a1a2e;border:2px solid #0f3460;border-radius:12px;padding:24px;min-width:320px}
+.modal-box{background:#1a1a2e;border:2px solid #0f3460;border-radius:12px;padding:24px;min-width:320px;max-width:90vw;max-height:90vh;overflow-y:auto}
 .modal-box h2{margin-bottom:12px;color:#e94560}
 .modal-box select,.modal-box input{width:100%;padding:8px;margin:6px 0;background:#16213e;border:1px solid #333;color:#eee;border-radius:6px}
 .hidden{display:none}
@@ -61,37 +61,126 @@ th{color:#aaa;font-size:.85em}
 @keyframes fadeout{0%,70%{opacity:1}100%{opacity:0}}
 .quick-btns{display:flex;gap:6px;margin:8px 0}
 .quick-btns button{background:#0f3460;border:1px solid #333;color:#eee;padding:4px 10px;border-radius:4px;cursor:pointer}
+#login-screen{display:flex;align-items:center;justify-content:center;min-height:100vh;position:fixed;top:0;left:0;right:0;bottom:0;background:#1a1a2e;z-index:300}
+.login-box{background:#16213e;padding:40px;border-radius:16px;border:2px solid #0f3460;width:360px;text-align:center}
+.login-box h1{color:#e94560;margin-bottom:8px;font-size:1.8em}
+.login-box p{color:#aaa;margin-bottom:20px}
+.login-box input{width:100%;padding:12px;margin:6px 0;background:#1a1a2e;border:1px solid #333;color:#eee;border-radius:8px;font-size:1em}
+.login-box .btn{width:100%;margin-top:12px;padding:12px;font-size:1.1em}
+.login-err{color:#e94560;font-size:.9em;margin-top:8px}
+.user-bar{margin-left:auto;display:flex;align-items:center;gap:12px}
+.user-bar span{color:#aaa}
+.user-bar button{background:#333;border:1px solid #555;color:#eee;padding:4px 12px;border-radius:6px;cursor:pointer}
+.del-btn{background:#d32f2f;border:none;color:#fff;padding:4px 10px;border-radius:4px;cursor:pointer;font-size:.8em}
+.del-btn:hover{background:#f44336}
 </style>
 </head>
 <body>
+
+<div id="login-screen">
+  <div class="login-box">
+    <h1>CiberCafe</h1>
+    <p>Panel de Administracion</p>
+    <input id="login-user" placeholder="Usuario" autocomplete="username">
+    <input id="login-pass" type="password" placeholder="Contrasena" autocomplete="current-password">
+    <button class="btn" onclick="doLogin()">Iniciar Sesion</button>
+    <div id="login-error" class="login-err"></div>
+  </div>
+</div>
+
+<div id="app-screen" class="hidden">
 <div class="top">
   <h1>CiberCafe</h1>
   <div class="stat">PCs activas: <b id="s-active">0</b>/<b id="s-total">0</b></div>
   <div class="stat">Caja: <b id="s-shift">$0</b></div>
   <div class="stat" id="s-clock"></div>
+  <div class="user-bar">
+    <span id="user-display"></span>
+    <button onclick="showChangePassword()">Cambiar clave</button>
+    <button onclick="doLogout()">Salir</button>
+  </div>
 </div>
 <div class="tabs">
   <button class="tab active" onclick="switchTab('pcs')">PCs</button>
   <button class="tab" onclick="switchTab('pos')">Punto de Venta</button>
   <button class="tab" onclick="switchTab('users')">Usuarios</button>
   <button class="tab" onclick="switchTab('report')">Reportes</button>
+  <button class="tab" onclick="switchTab('history')">Historial</button>
+  <button class="tab" onclick="switchTab('admin')">Admin</button>
 </div>
 
 <div id="tab-pcs" class="content"></div>
 <div id="tab-pos" class="content hidden"></div>
 <div id="tab-users" class="content hidden"></div>
 <div id="tab-report" class="content hidden"></div>
+<div id="tab-history" class="content hidden"></div>
+<div id="tab-admin" class="content hidden"></div>
+</div>
+
 <div id="modal-container"></div>
 <div id="toast-container"></div>
 
 <script>
-const API = '';
-let hosts=[], products=[], users=[], cart=[], activeTab='pcs';
+const API='';
+let hosts=[],products=[],users=[],rates=[],cart=[],activeTab='pcs';
+let TOKEN=localStorage.getItem('cybercafe_token')||'';
+let DISPLAY_NAME=localStorage.getItem('cybercafe_name')||'';
+
+function getHeaders(){return {'Content-Type':'application/json','Authorization':'Bearer '+TOKEN}}
+
+async function api(path,body){
+  const opt=body?{method:'POST',headers:getHeaders(),body:JSON.stringify(body)}:{headers:getHeaders()};
+  try{
+    const r=await fetch(API+path,opt);
+    if(r.status===401){doLogout();return null;}
+    return r.json();
+  }catch(e){return null;}
+}
+
+async function doLogin(){
+  const u=document.getElementById('login-user').value.trim();
+  const p=document.getElementById('login-pass').value;
+  if(!u||!p)return;
+  try{
+    const r=await fetch(API+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,password:p})});
+    const d=await r.json();
+    if(d.ok){
+      TOKEN=d.token; DISPLAY_NAME=d.display_name||u;
+      localStorage.setItem('cybercafe_token',TOKEN);
+      localStorage.setItem('cybercafe_name',DISPLAY_NAME);
+      showApp();
+    } else {
+      document.getElementById('login-error').textContent=d.message;
+    }
+  }catch(e){document.getElementById('login-error').textContent='Error de conexion';}
+}
+
+function doLogout(){
+  TOKEN=''; DISPLAY_NAME='';
+  localStorage.removeItem('cybercafe_token');
+  localStorage.removeItem('cybercafe_name');
+  document.getElementById('app-screen').classList.add('hidden');
+  document.getElementById('login-screen').style.display='flex';
+  document.getElementById('login-pass').value='';
+  document.getElementById('login-error').textContent='';
+}
+
+function showApp(){
+  document.getElementById('login-screen').style.display='none';
+  document.getElementById('app-screen').classList.remove('hidden');
+  document.getElementById('user-display').textContent=DISPLAY_NAME;
+  refresh();
+}
+
+document.getElementById('login-pass').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin()});
+
+if(TOKEN) showApp();
 
 function switchTab(t){
   activeTab=t;
-  document.querySelectorAll('.tab').forEach((b,i)=>{b.classList.toggle('active',['pcs','pos','users','report'][i]===t)});
-  ['pcs','pos','users','report'].forEach(id=>{document.getElementById('tab-'+id).classList.toggle('hidden',id!==t)});
+  const tabs=['pcs','pos','users','report','history','admin'];
+  document.querySelectorAll('.tab').forEach((b,i)=>{b.classList.toggle('active',tabs[i]===t)});
+  tabs.forEach(id=>{document.getElementById('tab-'+id).classList.toggle('hidden',id!==t)});
   refresh();
 }
 
@@ -101,13 +190,10 @@ function toast(msg){
   setTimeout(()=>d.remove(),3000);
 }
 
-async function api(path,body){
-  const opt=body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{};
-  const r=await fetch(API+path,opt);return r.json();
-}
-
 async function refresh(){
+  if(!TOKEN)return;
   const st=await api('/api/status');
+  if(!st)return;
   document.getElementById('s-active').textContent=st.active_sessions;
   document.getElementById('s-total').textContent=st.total_hosts;
   document.getElementById('s-shift').textContent=st.shift_total;
@@ -115,10 +201,12 @@ async function refresh(){
   if(activeTab==='pos') await renderPOS();
   if(activeTab==='users') await renderUsers();
   if(activeTab==='report') await renderReport();
+  if(activeTab==='history') await renderHistory();
+  if(activeTab==='admin') await renderAdmin();
 }
 
 async function renderPCs(){
-  hosts=await api('/api/hosts');
+  hosts=await api('/api/hosts');if(!hosts)return;
   const el=document.getElementById('tab-pcs');
   const groups={};
   hosts.forEach(h=>{if(!groups[h.group_name])groups[h.group_name]=[];groups[h.group_name].push(h)});
@@ -143,26 +231,33 @@ function hostClick(id,state){
 }
 
 async function showStartModal(hostId){
-  users=await api('/api/users');
-  const rates=await api('/api/sessions');
-  // get rates from a simple query - we'll use user list and default rate
+  users=await api('/api/users');if(!users)return;
+  rates=await api('/api/rates');if(!rates)rates=[];
+  let rateOpts=rates.map(r=>`<option value="${r.id}">${r.name} ($${r.price_per_hour}/hr)</option>`).join('');
+  if(!rateOpts) rateOpts='<option value="1">Estandar</option>';
   let html=`<div class="modal" onclick="if(event.target===this)closeModal()"><div class="modal-box">
     <h2>Iniciar Sesion</h2>
     <label>Usuario:</label><select id="m-user">${users.map(u=>`<option value="${u.id}">${u.display_name}${u.is_guest?' (invitado)':''}</option>`).join('')}</select>
-    <div style="margin-top:12px"><button class="btn btn-green" onclick="doStart(${hostId})">Iniciar</button>
+    <label>Tarifa:</label><select id="m-rate">${rateOpts}</select>
+    <label>Tiempo limite (min, 0=ilimitado):</label><input id="m-limit" type="number" value="0" min="0">
+    <div style="margin-top:12px">
+    <button class="btn btn-green" onclick="doStart(${hostId})">Iniciar</button>
     <button class="btn" style="background:#616161" onclick="closeModal()">Cancelar</button></div></div></div>`;
   document.getElementById('modal-container').innerHTML=html;
 }
 
 async function doStart(hostId){
-  const uid=document.getElementById('m-user').value;
-  const r=await api('/api/session/start',{host_id:hostId,user_id:+uid,rate_id:1});
-  closeModal();toast(r.message);refresh();
+  const uid=+document.getElementById('m-user').value;
+  const rid=+document.getElementById('m-rate').value;
+  const limit=+document.getElementById('m-limit').value;
+  const body={host_id:hostId,user_id:uid,rate_id:rid};
+  if(limit>0) body.time_limit_minutes=limit;
+  const r=await api('/api/session/start',body);
+  if(r){closeModal();toast(r.message);refresh();}
 }
 
 function showEndModal(hostId){
-  const h=hosts.find(x=>x.id===hostId);
-  if(!h)return;
+  const h=hosts.find(x=>x.id===hostId);if(!h)return;
   let html=`<div class="modal" onclick="if(event.target===this)closeModal()"><div class="modal-box">
     <h2>Finalizar Sesion</h2>
     <p>PC: ${h.name}</p><p>Usuario: ${h.user_name||'?'}</p>
@@ -175,16 +270,15 @@ function showEndModal(hostId){
 
 async function doEnd(hostId){
   const r=await api('/api/session/end',{host_id:hostId});
-  closeModal();toast(r.message);refresh();
+  if(r){closeModal();toast(r.message);refresh();}
 }
 
 function closeModal(){document.getElementById('modal-container').innerHTML=''}
 
 async function renderPOS(){
-  products=await api('/api/products');
+  products=await api('/api/products');if(!products)return;
   const cats=[...new Set(products.map(p=>p.category))];
-  let html=`<div class="flex"><div>
-    <h2>Productos</h2>`;
+  let html=`<div class="flex"><div><h2>Productos</h2>`;
   for(const cat of cats){
     html+=`<div class="group-title">${cat}</div><div class="products-grid">`;
     for(const p of products.filter(x=>x.category===cat)){
@@ -199,8 +293,7 @@ async function renderPOS(){
     for(let i=0;i<cart.length;i++){
       const c=cart[i],p=products.find(x=>x.id===c.id);
       const price=p?parseFloat(p.price.replace('$','')):0;
-      const sub=(price*c.qty).toFixed(2);
-      html+=`<div class="cart-item"><span>${c.qty}x ${c.name}</span><span>$${sub} <button class="btn-sm btn" onclick="removeCart(${i})">X</button></span></div>`;
+      html+=`<div class="cart-item"><span>${c.qty}x ${c.name}</span><span>$${(price*c.qty).toFixed(2)} <button class="btn-sm btn" onclick="removeCart(${i})">X</button></span></div>`;
     }
     const total=cart.reduce((s,c)=>{const p=products.find(x=>x.id===c.id);return s+(p?parseFloat(p.price.replace('$',''))*c.qty:0)},0);
     html+=`<div class="cart-total">Total: $${total.toFixed(2)}</div>
@@ -221,13 +314,12 @@ function removeCart(i){cart.splice(i,1);renderPOS();}
 
 async function doSale(){
   if(!cart.length)return;
-  const items=cart.map(c=>({product_id:c.id,quantity:c.qty}));
-  const r=await api('/api/sale',{items});
-  cart=[];toast(r.message);refresh();
+  const r=await api('/api/sale',{items:cart.map(c=>({product_id:c.id,quantity:c.qty}))});
+  if(r){cart=[];toast(r.message);refresh();}
 }
 
 async function renderUsers(){
-  users=await api('/api/users');
+  users=await api('/api/users');if(!users)return;
   let html=`<h2>Usuarios</h2><table><tr><th>Nombre</th><th>Username</th><th>Saldo</th><th>Tipo</th><th>Acciones</th></tr>`;
   for(const u of users){
     html+=`<tr><td>${u.display_name}</td><td>${u.username}</td><td>${u.balance}</td><td>${u.is_guest?'Invitado':'Regular'}</td>
@@ -254,11 +346,11 @@ async function doTopup(uid){
   const amt=document.getElementById('m-topup').value;
   if(!amt||amt<=0)return;
   const r=await api('/api/topup',{user_id:uid,amount:amt});
-  closeModal();toast(r.message);refresh();
+  if(r){closeModal();toast(r.message);refresh();}
 }
 
 async function renderReport(){
-  const r=await api('/api/report');
+  const r=await api('/api/report');if(!r)return;
   let html=`<h2>Reporte del Dia</h2><div class="report-card">
     <div class="report-row"><span class="label">Sesiones completadas</span><span class="val">${r.total_sessions}</span></div>
     <div class="report-row"><span class="label">Ingresos por sesiones</span><span class="val green">${r.session_revenue}</span></div>
@@ -271,10 +363,138 @@ async function renderReport(){
   document.getElementById('tab-report').innerHTML=html;
 }
 
+async function renderHistory(){
+  const dateInput=document.getElementById('hist-date');
+  const date=dateInput?dateInput.value:new Date().toISOString().slice(0,10);
+  const data=await api('/api/history?date='+date);
+  let html=`<h2>Historial de Sesiones</h2>
+    <input type="date" id="hist-date" value="${date}" onchange="renderHistory()" style="padding:8px;background:#16213e;border:1px solid #333;color:#eee;border-radius:6px;margin-bottom:12px">`;
+  if(!data||data.length===0){html+=`<p style="color:#666">Sin sesiones para esta fecha</p>`;}
+  else{
+    html+=`<table><tr><th>ID</th><th>PC</th><th>Usuario</th><th>Tarifa</th><th>Inicio</th><th>Fin</th><th>Costo</th></tr>`;
+    for(const s of data){
+      const start=s.start?new Date(s.start).toLocaleTimeString('es-MX'):'';
+      const end=s.end?new Date(s.end).toLocaleTimeString('es-MX'):'';
+      html+=`<tr><td>${s.id}</td><td>${s.host}</td><td>${s.user}</td><td>${s.rate}</td><td>${start}</td><td>${end}</td><td>${s.cost}</td></tr>`;
+    }
+    html+=`</table>`;
+  }
+  document.getElementById('tab-history').innerHTML=html;
+}
+
+async function renderAdmin(){
+  rates=await api('/api/rates');
+  products=await api('/api/products');
+  const operators=await api('/api/operators');
+  let html=`<div class="flex">`;
+
+  // Rates
+  html+=`<div><h2>Tarifas</h2><table><tr><th>Nombre</th><th>$/hora</th><th>Min. min</th><th></th></tr>`;
+  if(rates)for(const r of rates){
+    html+=`<tr><td>${r.name}</td><td>$${r.price_per_hour}</td><td>${r.minimum_minutes}</td><td><button class="del-btn" onclick="delRate(${r.id})">Eliminar</button></td></tr>`;
+  }
+  html+=`</table>
+    <div style="margin-top:12px;background:#16213e;padding:12px;border-radius:8px">
+    <h3 style="margin-bottom:8px">Nueva tarifa</h3>
+    <input id="a-rname" placeholder="Nombre"><input id="a-rprice" placeholder="Precio/hora" type="number" step="0.01">
+    <input id="a-rmin" placeholder="Min. minutos" type="number" value="10">
+    <button class="btn btn-green btn-sm" style="margin-top:6px" onclick="addRate()">Agregar</button></div></div>`;
+
+  // Products
+  html+=`<div><h2>Productos</h2><table><tr><th>Nombre</th><th>Categoria</th><th>Precio</th><th>Stock</th><th></th></tr>`;
+  if(products)for(const p of products){
+    html+=`<tr><td>${p.name}</td><td>${p.category}</td><td>${p.price}</td><td>${p.stock}</td><td><button class="del-btn" onclick="delProduct(${p.id})">Eliminar</button></td></tr>`;
+  }
+  html+=`</table>
+    <div style="margin-top:12px;background:#16213e;padding:12px;border-radius:8px">
+    <h3 style="margin-bottom:8px">Nuevo producto</h3>
+    <input id="a-pname" placeholder="Nombre"><input id="a-pprice" placeholder="Precio" type="number" step="0.01">
+    <input id="a-pstock" placeholder="Stock" type="number" value="10">
+    <input id="a-pcat" placeholder="ID Categoria" type="number" value="1">
+    <button class="btn btn-green btn-sm" style="margin-top:6px" onclick="addProduct()">Agregar</button></div></div>`;
+
+  html+=`</div>`;
+
+  // Operators
+  html+=`<h2 style="margin-top:24px">Operadores</h2><table><tr><th>ID</th><th>Usuario</th><th>Nombre</th><th>Admin</th></tr>`;
+  if(operators)for(const o of operators){
+    html+=`<tr><td>${o.id}</td><td>${o.username}</td><td>${o.display_name}</td><td>${o.is_admin?'Si':'No'}</td></tr>`;
+  }
+  html+=`</table>
+    <div style="margin-top:12px;background:#16213e;padding:12px;border-radius:8px;max-width:400px">
+    <h3 style="margin-bottom:8px">Nuevo operador</h3>
+    <input id="a-ousername" placeholder="Usuario"><input id="a-opassword" type="password" placeholder="Contrasena">
+    <input id="a-odisplay" placeholder="Nombre visible">
+    <button class="btn btn-green btn-sm" style="margin-top:6px" onclick="addOperator()">Agregar</button></div>`;
+
+  document.getElementById('tab-admin').innerHTML=html;
+}
+
+async function addRate(){
+  const name=document.getElementById('a-rname').value.trim();
+  const price=document.getElementById('a-rprice').value;
+  const min=+document.getElementById('a-rmin').value||10;
+  if(!name||!price)return;
+  const r=await api('/api/rates/create',{name,price_per_hour:price,minimum_minutes:min});
+  if(r)toast(r.message);renderAdmin();
+}
+
+async function delRate(id){
+  if(!confirm('Eliminar tarifa?'))return;
+  const r=await api('/api/rates/delete',{id});
+  if(r)toast(r.message);renderAdmin();
+}
+
+async function addProduct(){
+  const name=document.getElementById('a-pname').value.trim();
+  const price=document.getElementById('a-pprice').value;
+  const stock=+document.getElementById('a-pstock').value||0;
+  const cat=+document.getElementById('a-pcat').value||1;
+  if(!name||!price)return;
+  const r=await api('/api/products/create',{name,category_id:cat,price,stock});
+  if(r)toast(r.message);renderAdmin();
+}
+
+async function delProduct(id){
+  if(!confirm('Eliminar producto?'))return;
+  const r=await api('/api/products/delete',{id});
+  if(r)toast(r.message);renderAdmin();
+}
+
+async function addOperator(){
+  const username=document.getElementById('a-ousername').value.trim();
+  const password=document.getElementById('a-opassword').value;
+  const display_name=document.getElementById('a-odisplay').value.trim();
+  if(!username||!password||!display_name)return;
+  const r=await api('/api/operators/create',{username,password,display_name});
+  if(r)toast(r.message);renderAdmin();
+}
+
+function showChangePassword(){
+  let html=`<div class="modal" onclick="if(event.target===this)closeModal()"><div class="modal-box">
+    <h2>Cambiar Contrasena</h2>
+    <input id="m-oldpw" type="password" placeholder="Contrasena actual">
+    <input id="m-newpw" type="password" placeholder="Nueva contrasena">
+    <input id="m-newpw2" type="password" placeholder="Confirmar nueva contrasena">
+    <div style="margin-top:12px">
+    <button class="btn btn-green" onclick="doChangePassword()">Cambiar</button>
+    <button class="btn" style="background:#616161" onclick="closeModal()">Cancelar</button></div></div></div>`;
+  document.getElementById('modal-container').innerHTML=html;
+}
+
+async function doChangePassword(){
+  const cur=document.getElementById('m-oldpw').value;
+  const np=document.getElementById('m-newpw').value;
+  const np2=document.getElementById('m-newpw2').value;
+  if(!cur||!np){toast('Llena todos los campos');return;}
+  if(np!==np2){toast('Las contrasenas no coinciden');return;}
+  const r=await api('/api/auth/change-password',{current:cur,new_password:np});
+  if(r){toast(r.message);if(r.ok)closeModal();}
+}
+
 function updateClock(){document.getElementById('s-clock').textContent=new Date().toLocaleTimeString('es-MX')}
 setInterval(updateClock,1000);updateClock();
 setInterval(refresh,3000);
-refresh();
 </script>
 </body>
 </html>

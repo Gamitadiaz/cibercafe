@@ -71,7 +71,8 @@ impl Database {
                 start_time TEXT NOT NULL,
                 end_time TEXT,
                 total_cost TEXT NOT NULL DEFAULT '0',
-                state INTEGER NOT NULL DEFAULT 0
+                state INTEGER NOT NULL DEFAULT 0,
+                time_limit_minutes INTEGER
             );
 
             CREATE TABLE IF NOT EXISTS payments (
@@ -353,7 +354,7 @@ impl Database {
 
     pub fn get_active_sessions(&self) -> Vec<Session> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, user_id, host_id, operator_id, bill_rate_id, start_time, end_time, total_cost, state
+            "SELECT id, user_id, host_id, operator_id, bill_rate_id, start_time, end_time, total_cost, state, time_limit_minutes
              FROM sessions WHERE state = 0"
         ).unwrap();
         stmt.query_map([], |row| {
@@ -370,6 +371,7 @@ impl Database {
                 end_time: end_str.and_then(|s| s.parse().ok()),
                 total_cost: Decimal::from_str(&cost_str).unwrap_or_default(),
                 state: SessionState::from_i32(row.get(8)?),
+                time_limit_minutes: row.get(9)?,
             })
         }).unwrap().filter_map(|r| r.ok()).collect()
     }
@@ -542,6 +544,153 @@ impl Database {
             |r| r.get(0),
         ).unwrap_or_default();
         Decimal::from_f64(result.parse::<f64>().unwrap_or(0.0)).unwrap_or_default()
+    }
+
+    // --- Password ---
+
+    pub fn change_password(&self, operator_id: i64, new_password: &str) -> bool {
+        let hash = hash_password(new_password);
+        self.conn.execute(
+            "UPDATE operators SET password_hash = ?1 WHERE id = ?2",
+            params![hash, operator_id],
+        ).map(|n| n > 0).unwrap_or(false)
+    }
+
+    // --- Operators CRUD ---
+
+    pub fn get_operators(&self) -> Vec<Operator> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, username, display_name, is_admin FROM operators ORDER BY id"
+        ).unwrap();
+        stmt.query_map([], |row| {
+            Ok(Operator { id: row.get(0)?, username: row.get(1)?, display_name: row.get(2)?, is_admin: row.get(3)? })
+        }).unwrap().filter_map(|r| r.ok()).collect()
+    }
+
+    pub fn create_operator(&self, username: &str, password: &str, display_name: &str, is_admin: bool) -> Option<i64> {
+        let hash = hash_password(password);
+        self.conn.execute(
+            "INSERT INTO operators (username, password_hash, display_name, is_admin) VALUES (?1, ?2, ?3, ?4)",
+            params![username, hash, display_name, is_admin as i32],
+        ).ok()?;
+        Some(self.conn.last_insert_rowid())
+    }
+
+    pub fn delete_operator(&self, operator_id: i64) -> bool {
+        self.conn.execute("DELETE FROM operators WHERE id = ?1 AND is_admin = 0", [operator_id])
+            .map(|n| n > 0).unwrap_or(false)
+    }
+
+    // --- Bill Rates CRUD ---
+
+    pub fn create_bill_rate(&self, name: &str, price_per_hour: Decimal, minimum_minutes: i32) -> Option<i64> {
+        self.conn.execute(
+            "INSERT INTO bill_rates (name, price_per_hour, minimum_minutes) VALUES (?1, ?2, ?3)",
+            params![name, price_per_hour.to_string(), minimum_minutes],
+        ).ok()?;
+        Some(self.conn.last_insert_rowid())
+    }
+
+    pub fn update_bill_rate(&self, id: i64, name: &str, price_per_hour: Decimal, minimum_minutes: i32) -> bool {
+        self.conn.execute(
+            "UPDATE bill_rates SET name = ?1, price_per_hour = ?2, minimum_minutes = ?3 WHERE id = ?4",
+            params![name, price_per_hour.to_string(), minimum_minutes, id],
+        ).map(|n| n > 0).unwrap_or(false)
+    }
+
+    pub fn delete_bill_rate(&self, id: i64) -> bool {
+        self.conn.execute("DELETE FROM bill_rates WHERE id = ?1", [id])
+            .map(|n| n > 0).unwrap_or(false)
+    }
+
+    // --- Products CRUD ---
+
+    pub fn update_product(&self, id: i64, name: &str, price: Decimal, stock: i32) -> bool {
+        self.conn.execute(
+            "UPDATE products SET name = ?1, price = ?2, stock = ?3 WHERE id = ?4",
+            params![name, price.to_string(), stock, id],
+        ).map(|n| n > 0).unwrap_or(false)
+    }
+
+    pub fn delete_product(&self, id: i64) -> bool {
+        self.conn.execute("UPDATE products SET is_active = 0 WHERE id = ?1", [id])
+            .map(|n| n > 0).unwrap_or(false)
+    }
+
+    // --- Host Groups / Hosts CRUD ---
+
+    pub fn create_host_group(&self, name: &str) -> Option<i64> {
+        let max_order: i32 = self.conn.query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) FROM host_groups", [], |r| r.get(0)
+        ).unwrap_or(0);
+        self.conn.execute(
+            "INSERT INTO host_groups (name, sort_order) VALUES (?1, ?2)",
+            params![name, max_order + 1],
+        ).ok()?;
+        Some(self.conn.last_insert_rowid())
+    }
+
+    pub fn create_host(&self, name: &str, group_id: i64) -> Option<i64> {
+        let max_num: i32 = self.conn.query_row(
+            "SELECT COALESCE(MAX(number), 0) FROM hosts", [], |r| r.get(0)
+        ).unwrap_or(0);
+        self.conn.execute(
+            "INSERT INTO hosts (name, number, group_id, state) VALUES (?1, ?2, ?3, 0)",
+            params![name, max_num + 1, group_id],
+        ).ok()?;
+        Some(self.conn.last_insert_rowid())
+    }
+
+    // --- Sessions with time limit ---
+
+    pub fn start_session_with_limit(&self, user_id: i64, host_id: i64, operator_id: i64, bill_rate_id: i64, time_limit: Option<i32>) -> Option<i64> {
+        let now = Utc::now().to_rfc3339();
+        self.conn.execute(
+            "INSERT INTO sessions (user_id, host_id, operator_id, bill_rate_id, start_time, state, time_limit_minutes) VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)",
+            params![user_id, host_id, operator_id, bill_rate_id, now, time_limit],
+        ).ok()?;
+        self.set_host_state(host_id, HostState::Occupied);
+        Some(self.conn.last_insert_rowid())
+    }
+
+    // --- Session History ---
+
+    pub fn get_session_history(&self, date: &str, limit: i64) -> Vec<(i64, String, String, String, String, String, String)> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s.id, h.name, u.display_name, b.name, s.start_time, COALESCE(s.end_time,''), s.total_cost
+             FROM sessions s
+             JOIN hosts h ON s.host_id=h.id
+             JOIN users u ON s.user_id=u.id
+             JOIN bill_rates b ON s.bill_rate_id=b.id
+             WHERE date(s.start_time) = ?1 AND s.state = 1
+             ORDER BY s.start_time DESC
+             LIMIT ?2"
+        ).unwrap();
+        stmt.query_map(params![date, limit], |row| {
+            Ok((
+                row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?,
+                row.get(4)?, row.get(5)?, row.get(6)?,
+            ))
+        }).unwrap().filter_map(|r| r.ok()).collect()
+    }
+
+    // --- Product Categories CRUD ---
+
+    pub fn create_product_category(&self, name: &str) -> Option<i64> {
+        let max_order: i32 = self.conn.query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) FROM product_categories", [], |r| r.get(0)
+        ).unwrap_or(0);
+        self.conn.execute(
+            "INSERT INTO product_categories (name, sort_order) VALUES (?1, ?2)",
+            params![name, max_order + 1],
+        ).ok()?;
+        Some(self.conn.last_insert_rowid())
+    }
+
+    // --- Web Auth ---
+
+    pub fn authenticate_web(&self, username: &str, password: &str) -> Option<Operator> {
+        self.authenticate(username, password)
     }
 }
 

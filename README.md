@@ -32,7 +32,11 @@ Inspirado en Gizmo Server 3.0, pero como un binario unico y ligero.
 
 ### Fase 3 — Panel Web
 - Dashboard web completo en `http://localhost:8080`
-- 4 pestanas: PCs, Punto de Venta, Usuarios, Reportes
+- **Autenticacion**: login con token Bearer, cambio de contrasena
+- 6 pestanas: PCs, Punto de Venta, Usuarios, Reportes, Historial, Admin
+- Sesiones con tiempo limite (prepaid)
+- Historial de sesiones con filtro por fecha
+- Panel Admin: CRUD de tarifas, productos y operadores
 - Auto-refresh cada 3 segundos
 - Accesible desde cualquier dispositivo en la red local
 - UI oscura responsive con tema cyberpunk
@@ -157,11 +161,21 @@ http://<IP-DE-LA-PC>:8080
 | GET | `/api/products` | Catalogo de productos |
 | GET | `/api/users` | Lista de usuarios |
 | GET | `/api/report?date=YYYY-MM-DD` | Reporte diario |
+| GET | `/api/history?date=YYYY-MM-DD` | Historial de sesiones |
+| GET | `/api/rates` | Listar tarifas |
+| GET | `/api/operators` | Listar operadores |
 | GET | `/api/client/{host_id}` | Estado de un equipo (para cliente) |
+| POST | `/api/auth/login` | Login (devuelve token) |
+| POST | `/api/auth/change-password` | Cambiar contrasena |
 | POST | `/api/session/start` | Iniciar sesion en equipo |
 | POST | `/api/session/end` | Finalizar sesion |
 | POST | `/api/sale` | Registrar venta |
 | POST | `/api/topup` | Recargar saldo de usuario |
+| POST | `/api/rates/create` | Crear tarifa |
+| POST | `/api/rates/delete` | Eliminar tarifa |
+| POST | `/api/products/create` | Crear producto |
+| POST | `/api/products/delete` | Eliminar producto |
+| POST | `/api/operators/create` | Crear operador |
 
 ## Despliegue en un cibercafe
 

@@ -113,6 +113,7 @@ pub struct Session {
     pub end_time: Option<DateTime<Utc>>,
     pub total_cost: Decimal,
     pub state: SessionState,
+    pub time_limit_minutes: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
