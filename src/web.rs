@@ -1,6 +1,6 @@
 use axum::{
     Router, Json,
-    extract::State,
+    extract::{Path, State},
     response::Html,
     routing::{get, post},
 };
@@ -34,6 +34,7 @@ pub async fn start_server(port: u16, db_path: &str) {
         .route("/api/session/end", post(api_end_session))
         .route("/api/sale", post(api_create_sale))
         .route("/api/topup", post(api_topup))
+        .route("/api/client/{host_id}", get(api_client_status))
         .layer(CorsLayer::permissive())
         .with_state(db);
 
@@ -341,4 +342,88 @@ async fn api_topup(State(db): State<Db>, Json(req): Json<TopupReq>) -> Json<ApiR
     conn.execute("INSERT INTO balance_topups (user_id,amount,operator_id) VALUES(?1,?2,1)",
         rusqlite::params![req.user_id, req.amount]).ok();
     Json(ApiResult { ok: true, message: format!("Recarga: {}", billing::format_currency(amount)) })
+}
+
+// --- Client endpoint ---
+
+#[derive(Serialize)]
+struct ClientStatusDto {
+    host_name: String,
+    host_state: String,
+    session: Option<ClientSessionDto>,
+}
+
+#[derive(Serialize)]
+struct ClientSessionDto {
+    user_name: String,
+    start_time: String,
+    elapsed_secs: i64,
+    elapsed_fmt: String,
+    cost: String,
+    rate_name: String,
+}
+
+async fn api_client_status(State(db): State<Db>, Path(host_id): Path<i64>) -> Json<ClientStatusDto> {
+    let conn = db.lock().unwrap();
+
+    let host_name: String = conn
+        .query_row("SELECT name FROM hosts WHERE id=?1", [host_id], |r| r.get(0))
+        .unwrap_or_else(|_| format!("PC-{host_id}"));
+
+    let state_code: i32 = conn
+        .query_row("SELECT state FROM hosts WHERE id=?1", [host_id], |r| r.get(0))
+        .unwrap_or(2);
+
+    let host_state = match state_code {
+        0 => "Libre",
+        1 => "Ocupado",
+        _ => "Apagado",
+    }
+    .to_string();
+
+    let session = conn
+        .query_row(
+            "SELECT s.start_time, s.bill_rate_id, u.display_name, b.name, b.price_per_hour, b.minimum_minutes
+             FROM sessions s
+             JOIN users u ON s.user_id=u.id
+             JOIN bill_rates b ON s.bill_rate_id=b.id
+             WHERE s.host_id=?1 AND s.state=0",
+            [host_id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, i32>(5)?,
+                ))
+            },
+        )
+        .ok()
+        .map(|(start_str, _rid, user_name, rate_name, price_str, min_min)| {
+            let start = start_str.parse::<chrono::DateTime<chrono::Utc>>().unwrap_or_default();
+            let elapsed = billing::elapsed_seconds(start);
+            let rate = BillRate {
+                id: 0,
+                name: String::new(),
+                price_per_hour: Decimal::from_str(&price_str).unwrap_or_default(),
+                minimum_minutes: min_min,
+            };
+            let cost = billing::current_cost(&rate, start);
+            ClientSessionDto {
+                user_name,
+                start_time: start_str,
+                elapsed_secs: elapsed,
+                elapsed_fmt: billing::format_duration_secs(elapsed),
+                cost: billing::format_currency(cost),
+                rate_name,
+            }
+        });
+
+    Json(ClientStatusDto {
+        host_name,
+        host_state,
+        session,
+    })
 }
