@@ -214,6 +214,27 @@ pub fn render_active(app: &mut CyberCafeClient, ctx: &egui::Context) {
                         .size(16.0)
                         .weak(),
                     );
+
+                    if let Some(remaining) = session.remaining_secs {
+                        ui.add_space(10.0);
+                        let mins = remaining / 60;
+                        let secs = remaining % 60;
+                        let time_text = format!("Tiempo restante: {:02}:{:02}", mins, secs);
+                        if remaining <= 300 {
+                            ui.label(egui::RichText::new(&time_text).size(28.0).color(egui::Color32::from_rgb(233, 69, 96)).strong());
+                            ui.add_space(5.0);
+                            ui.label(egui::RichText::new("Tu sesion esta por terminar!").size(20.0).color(egui::Color32::from_rgb(255, 235, 59)));
+                        } else {
+                            ui.label(egui::RichText::new(&time_text).size(22.0).color(egui::Color32::from_rgb(100, 200, 100)));
+                        }
+                    }
+                });
+            }
+
+            if let Some(warning) = &st.warning {
+                ui.add_space(20.0);
+                ui.vertical_centered(|ui| {
+                    ui.label(egui::RichText::new(warning).size(18.0).color(egui::Color32::from_rgb(255, 100, 100)));
                 });
             }
         }

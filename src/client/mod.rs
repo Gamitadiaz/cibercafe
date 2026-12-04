@@ -60,6 +60,8 @@ pub struct ClientSessionInfo {
     pub elapsed_fmt: String,
     pub cost: String,
     pub rate_name: String,
+    pub time_limit_minutes: Option<i32>,
+    pub remaining_secs: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -67,6 +69,7 @@ pub struct ClientStatusResponse {
     pub host_name: String,
     pub host_state: String,
     pub session: Option<ClientSessionInfo>,
+    pub warning: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -96,6 +99,7 @@ pub struct CyberCafeClient {
     tx_cmd: mpsc::Sender<PollCommand>,
     last_poll: Instant,
     is_unlocked: bool,
+    warning_beeped: bool,
 }
 
 pub enum PollCommand {
@@ -133,6 +137,7 @@ impl CyberCafeClient {
             tx_cmd,
             last_poll: Instant::now(),
             is_unlocked: false,
+            warning_beeped: false,
         }
     }
 
@@ -175,15 +180,49 @@ impl eframe::App for CyberCafeClient {
 
         match self.screen {
             ClientScreen::Config => screens::render_config(self, ctx),
-            ClientScreen::Locked => screens::render_lock(self, ctx),
-            ClientScreen::Active => screens::render_active(self, ctx),
+            ClientScreen::Locked => {
+                ctx.send_viewport_cmd(eframe::egui::ViewportCommand::WindowLevel(eframe::egui::WindowLevel::AlwaysOnTop));
+                screens::render_lock(self, ctx);
+            }
+            ClientScreen::Active => {
+                ctx.send_viewport_cmd(eframe::egui::ViewportCommand::WindowLevel(eframe::egui::WindowLevel::Normal));
+                screens::render_active(self, ctx);
+
+                if let Some(st) = &self.status {
+                    if st.warning.is_some() && !self.warning_beeped {
+                        self.warning_beeped = true;
+                        play_beep();
+                    } else if st.warning.is_none() {
+                        self.warning_beeped = false;
+                    }
+                }
+            }
         }
 
         if self.screen == ClientScreen::Active {
             ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Minimized(true));
         }
 
+        if self.screen == ClientScreen::Locked {
+            if ctx.input(|i| i.viewport().close_requested()) {
+                ctx.send_viewport_cmd(eframe::egui::ViewportCommand::CancelClose);
+            }
+        }
+
         ctx.request_repaint_after(Duration::from_secs(1));
+    }
+}
+
+fn play_beep() {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        std::thread::spawn(|| {
+            std::process::Command::new("powershell")
+                .args(["-NoProfile", "-Command", "[System.Media.SystemSounds]::Exclamation.Play()"])
+                .creation_flags(0x08000000)
+                .spawn().ok();
+        });
     }
 }
 

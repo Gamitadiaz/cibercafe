@@ -504,26 +504,54 @@ async fn api_create_operator(State(state): State<AppState>, headers: HeaderMap, 
 // --- Client endpoint (NO auth required) ---
 
 #[derive(Serialize)]
-struct ClientStatusDto { host_name: String, host_state: String, session: Option<ClientSessionDto> }
+struct ClientStatusDto { host_name: String, host_state: String, session: Option<ClientSessionDto>, warning: Option<String> }
 
 #[derive(Serialize)]
-struct ClientSessionDto { user_name: String, start_time: String, elapsed_secs: i64, elapsed_fmt: String, cost: String, rate_name: String }
+struct ClientSessionDto { user_name: String, start_time: String, elapsed_secs: i64, elapsed_fmt: String, cost: String, rate_name: String, time_limit_minutes: Option<i32>, remaining_secs: Option<i64> }
 
 async fn api_client_status(State(state): State<AppState>, Path(host_id): Path<i64>) -> Json<ClientStatusDto> {
     let conn = state.db.lock().unwrap();
     let host_name: String = conn.query_row("SELECT name FROM hosts WHERE id=?1", [host_id], |r| r.get(0)).unwrap_or_else(|_| format!("PC-{host_id}"));
     let state_code: i32 = conn.query_row("SELECT state FROM hosts WHERE id=?1", [host_id], |r| r.get(0)).unwrap_or(2);
     let host_state = match state_code { 0 => "Libre", 1 => "Ocupado", _ => "Apagado" }.to_string();
-    let session = conn.query_row(
-        "SELECT s.start_time, s.bill_rate_id, u.display_name, b.name, b.price_per_hour, b.minimum_minutes
+
+    let sess_row = conn.query_row(
+        "SELECT s.id, s.start_time, s.bill_rate_id, u.display_name, b.name, b.price_per_hour, b.minimum_minutes, s.time_limit_minutes
          FROM sessions s JOIN users u ON s.user_id=u.id JOIN bill_rates b ON s.bill_rate_id=b.id WHERE s.host_id=?1 AND s.state=0",
-        [host_id], |row| Ok((row.get::<_,String>(0)?, row.get::<_,i64>(1)?, row.get::<_,String>(2)?, row.get::<_,String>(3)?, row.get::<_,String>(4)?, row.get::<_,i32>(5)?))
-    ).ok().map(|(start_str, _rid, user_name, rate_name, price_str, min_min)| {
+        [host_id], |row| Ok((row.get::<_,i64>(0)?, row.get::<_,String>(1)?, row.get::<_,i64>(2)?, row.get::<_,String>(3)?,
+            row.get::<_,String>(4)?, row.get::<_,String>(5)?, row.get::<_,i32>(6)?, row.get::<_,Option<i32>>(7)?))
+    ).ok();
+
+    let mut warning = None;
+
+    let session = sess_row.map(|(sid, start_str, rid, user_name, rate_name, price_str, min_min, time_limit)| {
         let start = start_str.parse::<chrono::DateTime<chrono::Utc>>().unwrap_or_default();
         let elapsed = billing::elapsed_seconds(start);
         let rate = BillRate { id: 0, name: String::new(), price_per_hour: Decimal::from_str(&price_str).unwrap_or_default(), minimum_minutes: min_min };
+
+        let remaining = time_limit.map(|lim| (lim as i64) * 60 - elapsed);
+
+        if let Some(rem) = remaining {
+            if rem <= 0 {
+                let cost = billing::current_cost(&rate, start);
+                let now = chrono::Utc::now().to_rfc3339();
+                conn.execute("UPDATE sessions SET end_time=?1, total_cost=?2, state=1 WHERE id=?3", rusqlite::params![now, cost.to_string(), sid]).ok();
+                conn.execute("UPDATE hosts SET state=0 WHERE id=?1", [host_id]).ok();
+                conn.execute("INSERT INTO payments (session_id,user_id,amount,method,operator_id) SELECT ?1,user_id,?2,'Efectivo',operator_id FROM sessions WHERE id=?1",
+                    rusqlite::params![sid, cost.to_string()]).ok();
+                warning = Some("Tiempo agotado - sesion finalizada automaticamente".into());
+            } else if rem <= 300 {
+                warning = Some(format!("Quedan {} minutos", rem / 60 + 1));
+            }
+        }
+
         ClientSessionDto { user_name, start_time: start_str, elapsed_secs: elapsed, elapsed_fmt: billing::format_duration_secs(elapsed),
-            cost: billing::format_currency(billing::current_cost(&rate, start)), rate_name }
+            cost: billing::format_currency(billing::current_cost(&rate, start)), rate_name, time_limit_minutes: time_limit, remaining_secs: remaining }
     });
-    Json(ClientStatusDto { host_name, host_state, session })
+
+    if warning.as_ref().is_some_and(|w| w.contains("agotado")) {
+        return Json(ClientStatusDto { host_name, host_state: "Libre".into(), session: None, warning });
+    }
+
+    Json(ClientStatusDto { host_name, host_state, session, warning })
 }

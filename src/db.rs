@@ -709,3 +709,35 @@ fn verify_password(password: &str, hash: &str) -> bool {
         Err(_) => false,
     }
 }
+
+pub fn backup_database(db_path: &str) {
+    let src = std::path::Path::new(db_path);
+    if !src.exists() { return; }
+    let backup_dir = src.parent().unwrap_or(std::path::Path::new(".")).join("backups");
+    std::fs::create_dir_all(&backup_dir).ok();
+    let ts = chrono::Local::now().format("%Y%m%d_%H%M%S");
+    let dest = backup_dir.join(format!("cybercafe_{ts}.db"));
+    if std::fs::copy(src, &dest).is_ok() {
+        tracing::info!("Backup creado: {}", dest.display());
+        cleanup_old_backups(&backup_dir, 10);
+    }
+}
+
+fn cleanup_old_backups(dir: &std::path::Path, keep: usize) {
+    let mut files: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten()
+        .filter(|e| e.path().extension().is_some_and(|ext| ext == "db"))
+        .collect();
+    files.sort_by_key(|e| std::cmp::Reverse(e.path()));
+    for old in files.into_iter().skip(keep) {
+        std::fs::remove_file(old.path()).ok();
+    }
+}
+
+pub fn start_backup_thread(db_path: String) {
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+            backup_database(&db_path);
+        }
+    });
+}

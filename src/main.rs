@@ -21,7 +21,40 @@ fn main() {
     match args.get(1).map(|s| s.as_str()) {
         Some("--server") | Some("-s") => run_server(),
         Some("--client") | Some("-c") => run_client(),
+        Some("--install-autostart") => install_autostart(),
+        Some("--remove-autostart") => remove_autostart(),
         _ => run_selector(),
+    }
+}
+
+fn install_autostart() {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let startup = dirs_or_startup();
+    let lnk_content = format!("@echo off\nstart \"\" \"{}\" --client", exe.display());
+    let bat_path = startup.join("CiberCafe-Client.bat");
+    if std::fs::write(&bat_path, lnk_content).is_ok() {
+        println!("Auto-inicio instalado: {}", bat_path.display());
+    } else {
+        println!("Error: no se pudo crear el archivo de inicio automatico");
+    }
+}
+
+fn remove_autostart() {
+    let startup = dirs_or_startup();
+    let bat_path = startup.join("CiberCafe-Client.bat");
+    if bat_path.exists() {
+        std::fs::remove_file(&bat_path).ok();
+        println!("Auto-inicio removido");
+    } else {
+        println!("No habia auto-inicio configurado");
+    }
+}
+
+fn dirs_or_startup() -> std::path::PathBuf {
+    if let Some(appdata) = std::env::var_os("APPDATA") {
+        std::path::PathBuf::from(appdata).join("Microsoft\\Windows\\Start Menu\\Programs\\Startup")
+    } else {
+        std::path::PathBuf::from(".")
     }
 }
 
@@ -102,6 +135,9 @@ impl eframe::App for SelectorApp {
 
 fn run_server() {
     let db = Database::open(DB_PATH).expect("No se pudo abrir la base de datos");
+
+    db::backup_database(DB_PATH);
+    db::start_backup_thread(DB_PATH.to_string());
 
     std::thread::spawn(|| {
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
