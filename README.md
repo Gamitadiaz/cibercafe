@@ -43,11 +43,20 @@ Inspirado en Gizmo Server 3.0, pero como un binario unico y ligero.
 
 ### Modo Cliente (PC)
 - Pantalla de bloqueo fullscreen (sin bordes, sin barra de titulo)
+- **Modo kiosko**: ventana siempre al frente cuando bloqueada, no se puede cerrar
 - Se desbloquea automaticamente cuando el admin inicia sesion
 - Se bloquea de nuevo cuando la sesion termina
-- Muestra nombre del equipo, reloj y estado de conexion
+- Contador de tiempo restante para sesiones con limite
+- **Aviso 5 min antes** de que termine la sesion (visual + sonido)
+- Auto-fin de sesion cuando se agota el tiempo prepagado
 - Polling cada 3 segundos al servidor via API REST
 - Configuracion local guardada en `client_config.json`
+- Auto-inicio en Windows: `cybercafe.exe --install-autostart`
+
+### Sistema
+- Backup automatico de base de datos cada hora (conserva ultimos 10)
+- Backup al iniciar el servidor
+- Notificaciones de sonido en Windows
 
 ## Stack Tecnologico
 
