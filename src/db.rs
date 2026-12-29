@@ -641,6 +641,10 @@ impl Database {
         Some(self.conn.last_insert_rowid())
     }
 
+    pub fn delete_host(&self, id: i64) -> bool {
+        self.conn.execute("DELETE FROM hosts WHERE id=?1", [id]).map(|n| n > 0).unwrap_or(false)
+    }
+
     // --- Sessions with time limit ---
 
     pub fn start_session_with_limit(&self, user_id: i64, host_id: i64, operator_id: i64, bill_rate_id: i64, time_limit: Option<i32>) -> Option<i64> {

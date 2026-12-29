@@ -70,6 +70,10 @@ pub async fn start_server(port: u16, db_path: &str) {
         .route("/api/products/delete", post(api_delete_product))
         .route("/api/operators", get(api_operators))
         .route("/api/operators/create", post(api_create_operator))
+        .route("/api/zones", get(api_zones))
+        .route("/api/zones/create", post(api_create_zone))
+        .route("/api/hosts/create", post(api_create_host))
+        .route("/api/hosts/delete", post(api_delete_host))
         .route("/api/client/{host_id}", get(api_client_status))
         .layer(CorsLayer::permissive())
         .with_state(state);
@@ -554,4 +558,50 @@ async fn api_client_status(State(state): State<AppState>, Path(host_id): Path<i6
     }
 
     Json(ClientStatusDto { host_name, host_state, session, warning })
+}
+
+// --- Zones / Hosts management ---
+
+#[derive(Serialize)]
+struct ZoneDto { id: i64, name: String, pc_count: i64 }
+
+async fn api_zones(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Vec<ZoneDto>>, StatusCode> {
+    check_auth(&state.tokens, &headers)?;
+    let conn = state.db.lock().unwrap();
+    let mut stmt = conn.prepare("SELECT g.id, g.name, (SELECT COUNT(*) FROM hosts WHERE group_id=g.id) FROM host_groups g ORDER BY g.name").unwrap();
+    let rows = stmt.query_map([], |row| {
+        Ok(ZoneDto { id: row.get(0)?, name: row.get(1)?, pc_count: row.get(2)? })
+    }).unwrap().filter_map(|r| r.ok()).collect();
+    Ok(Json(rows))
+}
+
+#[derive(Deserialize)]
+struct CreateZoneReq { name: String }
+
+async fn api_create_zone(State(state): State<AppState>, headers: HeaderMap, Json(req): Json<CreateZoneReq>) -> Result<Json<ApiResult>, StatusCode> {
+    check_auth(&state.tokens, &headers)?;
+    let conn = state.db.lock().unwrap();
+    conn.execute("INSERT INTO host_groups (name) VALUES(?1)", [&req.name]).ok();
+    Ok(Json(ApiResult { ok: true, message: "Zona creada".into() }))
+}
+
+#[derive(Deserialize)]
+struct CreateHostReq { name: String, zone_id: i64 }
+
+async fn api_create_host(State(state): State<AppState>, headers: HeaderMap, Json(req): Json<CreateHostReq>) -> Result<Json<ApiResult>, StatusCode> {
+    check_auth(&state.tokens, &headers)?;
+    let conn = state.db.lock().unwrap();
+    let max_num: i32 = conn.query_row("SELECT COALESCE(MAX(number),0) FROM hosts", [], |r| r.get(0)).unwrap_or(0);
+    conn.execute("INSERT INTO hosts (name,number,group_id,state) VALUES(?1,?2,?3,0)", rusqlite::params![req.name, max_num+1, req.zone_id]).ok();
+    Ok(Json(ApiResult { ok: true, message: "PC creada".into() }))
+}
+
+#[derive(Deserialize)]
+struct DeleteHostReq { id: i64 }
+
+async fn api_delete_host(State(state): State<AppState>, headers: HeaderMap, Json(req): Json<DeleteHostReq>) -> Result<Json<ApiResult>, StatusCode> {
+    check_auth(&state.tokens, &headers)?;
+    let conn = state.db.lock().unwrap();
+    conn.execute("DELETE FROM hosts WHERE id=?1", [req.id]).ok();
+    Ok(Json(ApiResult { ok: true, message: "PC eliminada".into() }))
 }

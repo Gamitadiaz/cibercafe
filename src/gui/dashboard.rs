@@ -4,7 +4,7 @@ use crate::billing;
 use crate::models::*;
 use super::CyberCafeApp;
 
-const CARD_SIZE: Vec2 = Vec2::new(140.0, 110.0);
+const CARD_SIZE: Vec2 = Vec2::new(140.0, 120.0);
 
 fn state_color(state: HostState) -> Color32 {
     match state {
@@ -93,10 +93,11 @@ impl CyberCafeApp {
 
             // Tab navigation
             ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.active_tab, super::Tab::PCs, "🖥 PCs");
-                ui.selectable_value(&mut self.active_tab, super::Tab::POS, "🛒 Punto de Venta");
-                ui.selectable_value(&mut self.active_tab, super::Tab::Users, "👤 Usuarios");
-                ui.selectable_value(&mut self.active_tab, super::Tab::Reports, "📊 Reportes");
+                ui.selectable_value(&mut self.active_tab, super::Tab::PCs, "PCs");
+                ui.selectable_value(&mut self.active_tab, super::Tab::POS, "Punto de Venta");
+                ui.selectable_value(&mut self.active_tab, super::Tab::Users, "Usuarios");
+                ui.selectable_value(&mut self.active_tab, super::Tab::Reports, "Reportes");
+                ui.selectable_value(&mut self.active_tab, super::Tab::Admin, "Admin");
             });
 
             if !self.status_message.is_empty() {
@@ -190,22 +191,52 @@ impl CyberCafeApp {
                 );
 
                 let elapsed = billing::elapsed_seconds(sess.start_time);
+
+                let time_text = if let Some(lim) = sess.time_limit_minutes {
+                    let remaining = (lim as i64) * 60 - elapsed;
+                    if remaining > 0 {
+                        billing::format_duration_secs(remaining)
+                    } else {
+                        "00:00:00".into()
+                    }
+                } else {
+                    billing::format_duration_secs(elapsed)
+                };
+
+                let time_color = if sess.time_limit_minutes.is_some() {
+                    let remaining = (sess.time_limit_minutes.unwrap() as i64) * 60 - elapsed;
+                    if remaining <= 300 { Color32::from_rgb(255, 80, 80) }
+                    else { Color32::from_rgb(100, 255, 100) }
+                } else {
+                    Color32::from_rgb(255, 255, 100)
+                };
+
                 ui.painter().text(
-                    top + egui::vec2(0.0, 60.0),
+                    top + egui::vec2(0.0, 58.0),
                     egui::Align2::LEFT_TOP,
-                    billing::format_duration_secs(elapsed),
-                    egui::FontId::monospace(16.0),
-                    Color32::from_rgb(255, 255, 100),
+                    &time_text,
+                    egui::FontId::monospace(15.0),
+                    time_color,
                 );
 
                 if let Some(rate) = self.bill_rates.iter().find(|r| r.id == sess.bill_rate_id) {
                     let cost = billing::current_cost(rate, sess.start_time);
                     ui.painter().text(
-                        top + egui::vec2(0.0, 82.0),
+                        top + egui::vec2(0.0, 78.0),
                         egui::Align2::LEFT_TOP,
                         billing::format_currency(cost),
-                        egui::FontId::proportional(14.0),
+                        egui::FontId::proportional(13.0),
                         Color32::from_rgb(255, 235, 59),
+                    );
+                }
+
+                if sess.time_limit_minutes.is_some() {
+                    ui.painter().text(
+                        top + egui::vec2(0.0, 95.0),
+                        egui::Align2::LEFT_TOP,
+                        format!("{}min", sess.time_limit_minutes.unwrap()),
+                        egui::FontId::proportional(10.0),
+                        Color32::from_white_alpha(150),
                     );
                 }
             }

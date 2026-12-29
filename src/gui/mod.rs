@@ -36,10 +36,21 @@ pub struct CyberCafeApp {
     pub show_new_user: bool,
     pub new_session_user_idx: usize,
     pub new_session_rate_idx: usize,
+    pub new_session_time_limit: String,
     pub new_user_name: String,
     pub new_user_username: String,
     pub status_message: String,
     pub status_timer: f32,
+    pub last_receipt: Option<String>,
+    pub show_receipt: bool,
+
+    // UI state — Admin
+    pub new_zone_name: String,
+    pub new_pc_name: String,
+    pub new_pc_zone_idx: usize,
+    pub new_rate_name: String,
+    pub new_rate_price: String,
+    pub new_rate_min: String,
 
     // UI state — POS
     pub cart: Vec<CartItem>,
@@ -69,6 +80,7 @@ pub enum Tab {
     POS,
     Users,
     Reports,
+    Admin,
 }
 
 impl CyberCafeApp {
@@ -104,10 +116,19 @@ impl CyberCafeApp {
             show_new_user: false,
             new_session_user_idx: 0,
             new_session_rate_idx: 0,
+            new_session_time_limit: String::new(),
             new_user_name: String::new(),
             new_user_username: String::new(),
             status_message: String::new(),
             status_timer: 0.0,
+            last_receipt: None,
+            show_receipt: false,
+            new_zone_name: String::new(),
+            new_pc_name: String::new(),
+            new_pc_zone_idx: 0,
+            new_rate_name: String::new(),
+            new_rate_price: String::new(),
+            new_rate_min: "10".into(),
             cart: Vec::new(),
             pos_selected_category: None,
             pos_selected_discount: None,
@@ -122,8 +143,10 @@ impl CyberCafeApp {
 
     pub fn refresh_data(&mut self) {
         self.hosts = self.db.get_hosts();
+        self.host_groups = self.db.get_host_groups();
         self.active_sessions = self.db.get_active_sessions();
         self.users = self.db.get_users();
+        self.bill_rates = self.db.get_bill_rates();
     }
 
     pub fn session_for_host(&self, host_id: i64) -> Option<&Session> {
@@ -169,13 +192,17 @@ impl CyberCafeApp {
         let user_display = self.users[idx_u].display_name.clone();
         let rate_id = self.bill_rates[idx_r].id;
 
-        self.db.start_session(user_id, host_id, op.id, rate_id);
+        let time_limit: Option<i32> = self.new_session_time_limit.parse().ok().filter(|&v: &i32| v > 0);
+
+        self.db.start_session_with_limit(user_id, host_id, op.id, rate_id, time_limit);
         self.show_new_session = false;
+        self.new_session_time_limit.clear();
         self.refresh_data();
 
         let host_name = self.hosts.iter().find(|h| h.id == host_id)
             .map(|h| h.name.clone()).unwrap_or_default();
-        self.set_status(format!("Sesión iniciada: {} en {}", user_display, host_name));
+        let limit_txt = time_limit.map(|m| format!(" ({m} min)")).unwrap_or_default();
+        self.set_status(format!("Sesion iniciada: {} en {}{}", user_display, host_name, limit_txt));
     }
 
     fn do_end_session(&mut self) {
@@ -183,15 +210,48 @@ impl CyberCafeApp {
         let Some(ref op) = self.current_operator else { return };
 
         if let Some(session) = self.active_sessions.iter().find(|s| s.host_id == host_id).cloned() {
+            let user_name = self.user_by_id(session.user_id).map(|u| u.display_name.clone()).unwrap_or_default();
+            let host_name = self.hosts.iter().find(|h| h.id == host_id).map(|h| h.name.clone()).unwrap_or_default();
             let rate = self.rate_by_id(session.bill_rate_id).cloned();
-            let cost = rate.map(|r| billing::current_cost(&r, session.start_time))
-                .unwrap_or_default();
+            let rate_name = rate.as_ref().map(|r| r.name.clone()).unwrap_or_default();
+            let cost = rate.as_ref().map(|r| billing::current_cost(r, session.start_time)).unwrap_or_default();
+            let elapsed = billing::elapsed_seconds(session.start_time);
 
             self.db.end_session(session.id, cost);
             self.db.record_payment(Some(session.id), session.user_id, cost, "Efectivo", op.id);
             self.show_end_session = false;
+
+            let now = chrono::Local::now();
+            let receipt = format!(
+                "========================================\n\
+                           CIBERCAFE\n\
+                       RECIBO DE SESION\n\
+                 ========================================\n\
+                 Fecha: {}\n\
+                 Hora:  {}\n\
+                 ----------------------------------------\n\
+                 PC:       {}\n\
+                 Cliente:  {}\n\
+                 Tarifa:   {}\n\
+                 Tiempo:   {}\n\
+                 ----------------------------------------\n\
+                 TOTAL:    {}\n\
+                 Metodo:   Efectivo\n\
+                 Operador: {}\n\
+                 ========================================\n\
+                       Gracias por su visita!\n\
+                 ========================================",
+                now.format("%d/%m/%Y"), now.format("%H:%M:%S"),
+                host_name, user_name, rate_name,
+                billing::format_duration_secs(elapsed),
+                billing::format_currency(cost),
+                op.display_name
+            );
+            self.last_receipt = Some(receipt);
+            self.show_receipt = true;
+
             self.refresh_data();
-            self.set_status(format!("Sesión finalizada — Cobro: {}", billing::format_currency(cost)));
+            self.set_status(format!("Sesion finalizada - Cobro: {}", billing::format_currency(cost)));
         }
     }
 
@@ -248,7 +308,14 @@ impl eframe::App for CyberCafeApp {
                             self.render_reports_tab(ui);
                         });
                     }
+                    Tab::Admin => {
+                        eframe::egui::CentralPanel::default().show(ctx, |ui| {
+                            self.render_admin_tab(ui);
+                        });
+                    }
                 }
+
+                self.render_receipt_dialog(ctx);
             }
         }
     }

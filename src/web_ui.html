@@ -386,9 +386,38 @@ async function renderAdmin(){
   rates=await api('/api/rates');
   products=await api('/api/products');
   const operators=await api('/api/operators');
-  let html=`<div class="flex">`;
+  const zones=await api('/api/zones');
+  const hosts=await api('/api/hosts');
+  let html=``;
 
-  // Rates
+  // Zones & PCs
+  html+=`<div class="flex">`;
+  html+=`<div><h2>Zonas</h2><table><tr><th>ID</th><th>Nombre</th><th>PCs</th></tr>`;
+  if(zones)for(const z of zones){
+    html+=`<tr><td>${z.id}</td><td>${z.name}</td><td>${z.pc_count}</td></tr>`;
+  }
+  html+=`</table>
+    <div style="margin-top:12px;background:#16213e;padding:12px;border-radius:8px">
+    <h3 style="margin-bottom:8px">Nueva zona</h3>
+    <input id="a-zname" placeholder="Nombre de zona">
+    <button class="btn btn-green btn-sm" style="margin-top:6px" onclick="addZone()">Agregar</button></div></div>`;
+
+  html+=`<div><h2>PCs / Equipos</h2><table><tr><th>ID</th><th>Nombre</th><th>Zona</th><th>Estado</th><th></th></tr>`;
+  if(hosts)for(const h of hosts){
+    html+=`<tr><td>${h.id}</td><td>${h.name}</td><td>${h.group_name}</td><td>${h.state}</td><td><button class="del-btn" onclick="delHost(${h.id})">Eliminar</button></td></tr>`;
+  }
+  html+=`</table>
+    <div style="margin-top:12px;background:#16213e;padding:12px;border-radius:8px">
+    <h3 style="margin-bottom:8px">Nueva PC</h3>
+    <input id="a-hname" placeholder="Nombre">
+    <select id="a-hzone">`;
+  if(zones)for(const z of zones){ html+=`<option value="${z.id}">${z.name}</option>`; }
+  html+=`</select>
+    <button class="btn btn-green btn-sm" style="margin-top:6px" onclick="addHost()">Agregar</button></div></div>`;
+  html+=`</div>`;
+
+  // Rates & Products
+  html+=`<div class="flex" style="margin-top:16px">`;
   html+=`<div><h2>Tarifas</h2><table><tr><th>Nombre</th><th>$/hora</th><th>Min. min</th><th></th></tr>`;
   if(rates)for(const r of rates){
     html+=`<tr><td>${r.name}</td><td>$${r.price_per_hour}</td><td>${r.minimum_minutes}</td><td><button class="del-btn" onclick="delRate(${r.id})">Eliminar</button></td></tr>`;
@@ -400,7 +429,6 @@ async function renderAdmin(){
     <input id="a-rmin" placeholder="Min. minutos" type="number" value="10">
     <button class="btn btn-green btn-sm" style="margin-top:6px" onclick="addRate()">Agregar</button></div></div>`;
 
-  // Products
   html+=`<div><h2>Productos</h2><table><tr><th>Nombre</th><th>Categoria</th><th>Precio</th><th>Stock</th><th></th></tr>`;
   if(products)for(const p of products){
     html+=`<tr><td>${p.name}</td><td>${p.category}</td><td>${p.price}</td><td>${p.stock}</td><td><button class="del-btn" onclick="delProduct(${p.id})">Eliminar</button></td></tr>`;
@@ -412,7 +440,6 @@ async function renderAdmin(){
     <input id="a-pstock" placeholder="Stock" type="number" value="10">
     <input id="a-pcat" placeholder="ID Categoria" type="number" value="1">
     <button class="btn btn-green btn-sm" style="margin-top:6px" onclick="addProduct()">Agregar</button></div></div>`;
-
   html+=`</div>`;
 
   // Operators
@@ -428,6 +455,27 @@ async function renderAdmin(){
     <button class="btn btn-green btn-sm" style="margin-top:6px" onclick="addOperator()">Agregar</button></div>`;
 
   document.getElementById('tab-admin').innerHTML=html;
+}
+
+async function addZone(){
+  const name=document.getElementById('a-zname').value.trim();
+  if(!name)return;
+  const r=await api('/api/zones/create',{name});
+  if(r)toast(r.message);renderAdmin();
+}
+
+async function addHost(){
+  const name=document.getElementById('a-hname').value.trim();
+  const zone_id=+document.getElementById('a-hzone').value;
+  if(!name||!zone_id)return;
+  const r=await api('/api/hosts/create',{name,zone_id});
+  if(r)toast(r.message);renderAdmin();
+}
+
+async function delHost(id){
+  if(!confirm('Eliminar PC?'))return;
+  const r=await api('/api/hosts/delete',{id});
+  if(r)toast(r.message);renderAdmin();
 }
 
 async function addRate(){
